@@ -103,8 +103,8 @@ def email_content(data):
     return html, '\n'.join(plain) + '\n' + data['config']['dashboard_url']
 
 
-def favorites_email_content(data, now=None):
-    """Render today's unstarted, valid forecasts with a win probability >= 70%."""
+def favorite_records(data, now=None):
+    """Select today's unstarted, valid forecasts with a win probability >= 70%."""
     now = now or datetime.now(TZ)
     matches = {}
     for key, league in data['leagues'].items():
@@ -128,6 +128,12 @@ def favorites_email_content(data, now=None):
         if record['pick'] in ('1', '2') and record['outcome'][record['pick']] >= .70:
             selected.append(record)
     selected.sort(key=lambda record: record['kickoff'])
+    return selected
+
+
+def favorites_email_content(data, now=None):
+    """Render the same selections used to decide whether to send the email."""
+    selected = favorite_records(data, now)
     title = 'Football Daily — Favoris ≥ 70 %'
     intro = f"{data['today']} · Matchs du jour · Horaires de Paris"
     plain = [title, intro, 'Probabilités estimées par le modèle.', '']
@@ -151,4 +157,5 @@ def favorites_email_content(data, now=None):
     url = data['config']['dashboard_url']
     html = '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#eaf0f6;font:16px Arial;color:#17243a"><main style="max-width:620px;margin:24px auto;padding:24px;background:white;border-radius:16px">' + f'<h1 style="font-size:24px">{escape(title)}</h1><p>{escape(intro)}</p><p style="margin:0 0 24px;color:#64748b;font-size:13px">Probabilités estimées par le modèle.</p>' + ''.join(cards) + f'<p><a href="{escape(url, quote=True)}">Consulter le site</a></p></main></body></html>'
     return html, '\n'.join(plain) + '\n' + url
+
 

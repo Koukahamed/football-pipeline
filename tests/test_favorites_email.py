@@ -70,6 +70,7 @@ class FavoritesEmailTests(unittest.TestCase):
                 patch.object(send_email, 'dataset', return_value=self.data), \
                 patch.object(send_email, 'email_content', return_value=('<p>Habituel</p>', 'Habituel')), \
                 patch.object(send_email, 'favorites_email_content', return_value=('<p>Favoris</p>', 'Favoris')), \
+                patch.object(send_email, 'favorite_records', return_value=[self.record]), \
                 patch.object(send_email.smtplib, 'SMTP') as smtp, \
                 patch.dict(os.environ, {'SMTP_HOST': 'example.test', 'SMTP_USER': 'sender@example.test',
                                         'SMTP_PASS': 'test', 'EMAIL_TO': 'recipient@example.test'}, clear=True):
@@ -89,6 +90,50 @@ class FavoritesEmailTests(unittest.TestCase):
             self.assertEqual(sent[0].kwargs['to_addrs'], sent[1].kwargs['to_addrs'])
             self.assertEqual(sent[1].args[0].get_body(preferencelist=('plain',)).get_content(), 'Favoris\n')
 
+    def test_no_matches_today_skips_smtp_even_with_yesterdays_results(self):
+        self.match['utcDate'] = '2026-11-24T20:00:00Z'
+        self.match['status'] = 'FINISHED'
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(send_email, 'OUT', Path(directory)), \
+                patch.object(send_email, 'dataset', return_value=self.data), \
+                patch.object(send_email, 'email_content', return_value=('', '')), \
+                patch.object(sys, 'argv', ['send_email']), \
+                patch.dict(os.environ, {}, clear=True), \
+                patch.object(send_email.smtplib, 'SMTP') as smtp:
+            send_email.main()
+            smtp.assert_not_called()
+
+    def test_no_eligible_favorite_skips_smtp(self):
+        self.record['outcome']['1'] = .69999
+        select_favorites = product.favorite_records
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(send_email, 'OUT', Path(directory)), \
+                patch.object(send_email, 'dataset', return_value=self.data), \
+                patch.object(product, 'favorite_records', side_effect=lambda data, now=None: select_favorites(data, self.now)), \
+                patch.object(send_email, 'favorite_records', side_effect=lambda data: select_favorites(data, self.now)), \
+                patch.object(sys, 'argv', ['send_email', '--favorites-only']), \
+                patch.dict(os.environ, {}, clear=True), \
+                patch.object(send_email.smtplib, 'SMTP') as smtp:
+            send_email.main()
+            smtp.assert_not_called()
+
+    def test_cancelled_matches_and_paris_midnight_skip_digest(self):
+        for utc_date, status in [('2026-11-25T20:00:00Z', 'CANCELLED'),
+                                 ('2026-11-25T20:00:00Z', 'POSTPONED'),
+                                 ('2026-11-25T23:30:00Z', 'TIMED')]:
+            self.match.update(utcDate=utc_date, status=status)
+            with self.subTest(utc_date=utc_date, status=status), \
+                    tempfile.TemporaryDirectory() as directory, \
+                    patch.object(send_email, 'OUT', Path(directory)), \
+                    patch.object(send_email, 'dataset', return_value=self.data), \
+                    patch.object(send_email, 'email_content', return_value=('', '')), \
+                    patch.object(sys, 'argv', ['send_email']), \
+                    patch.dict(os.environ, {}, clear=True), \
+                    patch.object(send_email.smtplib, 'SMTP') as smtp:
+                send_email.main()
+                smtp.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
+
